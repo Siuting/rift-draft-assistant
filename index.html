@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rift Draft Assistant</title>
+<meta name="claude:search" content="A League of Legends solo/duo ranked draft assistant for the Korean server. You fill in bans and locked picks for both teams and it ranks counter picks and synergy picks for your open role using op.gg win rates and matchup data, with a rank bracket switch from Platinum+ to Master+. It also has a lane-by-lane tier list and a patch summary, styled like the game client in dark navy and gold. You can set which of your team's five pick turns is yours, and switch the whole page between English and Traditional Chinese (繁體中文). Similar to op.gg, Porofessor or a champion select helper.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Barlow:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#050b16;--panel:#0b1628;--line:#1f2f48;--ink:#e9e3d3;--dim:#9aa6b8;--gold:#c8aa6e;--gold2:#f0d58c;--blue:#2fb9e8;--red:#e8505b;--good:#3fd08a;--bad:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,'Noto Sans TC',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Cinzel,'Noto Sans TC',Georgia,serif;font-weight:700;line-height:1.05;margin:0;color:var(--gold2)}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:linear-gradient(180deg,#0d1a30,#050b16);border-bottom:1px solid #2a3a55}
+.top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:18px 0 12px}
+.top h1{font-size:clamp(26px,4vw,40px)}
+.top p{margin:4px 0 0;color:var(--dim);font-size:14px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.ctl label{display:grid;gap:2px;font-size:13px;color:var(--dim)}
+.ctl select{background:#0b1628;border:1px solid #3a4a66;border-radius:6px;padding:10px 12px;min-height:44px;font-size:16px;color:var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #3a4a66;border-radius:999px;padding:6px 12px;font-size:13px;color:var(--dim)}
+.chip b{color:var(--gold2);font-weight:600}
+nav{display:flex;gap:4px}
+nav a{padding:12px 16px;color:var(--dim);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+nav a[aria-current=page]{color:var(--gold2);border-color:var(--gold)}
+</style>
+<header>
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1 data-i="title">Rift Draft Assistant</h1>
+    <p id="meta">Ranked Solo/Duo · Korea · loading op.gg data…</p>
+   </div>
+   <div class="ctl">
+    <label><span data-i="server">Server</span><select id="region"><option value="kr" data-i="korea">Korea (KR)</option></select></label>
+    <label><span data-i="bracketL">Rank bracket</span><select id="bracket">
+     <option value="platinum_plus">Platinum+</option>
+     <option value="emerald_plus">Emerald+</option>
+     <option value="diamond_plus">Diamond+</option>
+     <option value="master_plus">Master+</option>
+    </select></label>
+    <div class="seg" id="lang"><button data-l="en">EN</button><button data-l="zh">繁中</button></div>
+    <span class="chip"><span data-i="patchL">Patch</span> <b id="patch">—</b></span>
+   </div>
+  </div>
+  <nav aria-label="Views">
+   <a href="#draft" data-v="draft" data-i="navDraft">Draft</a>
+   <a href="#tiers" data-v="tiers" data-i="navTiers">Tier list</a>
+   <a href="#patch-info" data-v="patch-info" data-i="navPatch">Patch &amp; scouting</a>
+  </nav>
+ </div>
+</header>
+
+<style>
+.view{display:none;padding:18px 0 40px}.view.on{display:block}
+.setup{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:14px}
+.seg{display:inline-flex;border:1px solid #3a4a66;border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;padding:10px 14px;min-height:44px;color:var(--dim);font-weight:600}
+.seg button[aria-pressed=true]{background:#1b2b47;color:var(--gold2)}
+.seg.side button[data-s=blue][aria-pressed=true]{background:#0f3550;color:#9fe3ff}
+.seg.side button[data-s=red][aria-pressed=true]{background:#4a1820;color:#ffc2c6}
+.ghost{background:none;border:1px solid #3a4a66;border-radius:8px;padding:10px 14px;min-height:44px;color:var(--dim);font-weight:600}
+.ghost:hover{color:var(--ink);border-color:var(--gold)}
+.lbl{font-size:13px;color:var(--dim)}
+.board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);gap:14px}
+@media(max-width:900px){.board{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.picker{grid-column:1/-1;order:3}}
+.team{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;border-top:3px solid var(--blue)}
+.team.red{border-top-color:var(--red)}
+.team h2{font-size:18px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.team h2 small{font:600 12px Barlow,sans-serif;color:var(--dim)}
+.bans{display:flex;gap:6px;margin:10px 0}
+.ban{flex:1;aspect-ratio:1;max-width:52px;border:1px dashed #3a4a66;border-radius:6px;background:#08111f;display:grid;place-items:center;font-size:11px;color:var(--dim);position:relative;padding:0}
+.ban.f{border-style:solid;filter:grayscale(1);opacity:.75}
+.ban.f::after{content:"";position:absolute;inset:0;background:linear-gradient(45deg,transparent 47%,#e8505b99 48% 52%,transparent 53%)}
+.slot{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px;background:#08111f;min-height:56px}
+.slot.me{border-color:var(--gold);background:#141d2c}
+.slot .you{font:700 11px Barlow,sans-serif;color:#050b16;background:var(--gold);border-radius:4px;padding:1px 5px;margin-right:6px;vertical-align:2px}
+.turn{color:#050b16;background:var(--gold2);border-radius:5px;padding:2px 8px;font-weight:700;margin-right:6px}
+.act{outline:2px solid var(--gold2);outline-offset:1px;box-shadow:0 0 14px #c8aa6e55}
+.slot .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:none;border:0;text-align:left;padding:8px 0;min-height:40px;color:var(--ink)}
+.slot .nm.e{color:var(--dim);font-weight:500}
+.slot select{background:#0b1628;border:1px solid #2a3a55;border-radius:6px;padding:6px;font-size:13px;color:var(--dim);max-width:118px;min-height:36px}
+.ic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:700 14px Cinzel,serif;color:#050b16;flex:none;border:2px solid #0006}
+.ban .ic{width:100%;height:100%;border-radius:5px;font-size:12px}
+@media(max-width:600px){.slot{grid-template-columns:auto minmax(0,1fr);row-gap:2px}.slot>span:last-child{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.slot select{max-width:none;flex:1}}
+.clr{background:none;border:0;color:var(--dim);font-size:18px;width:28px;height:28px;line-height:1;padding:0}
+.picker{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.prompt{font-size:14px;color:var(--dim)}.prompt b{color:var(--gold2)}
+.pf{display:flex;flex-wrap:wrap;gap:8px}
+.pf input{flex:1 1 160px;background:#08111f;border:1px solid #3a4a66;border-radius:8px;padding:10px 12px;font-size:16px;min-height:44px}
+.pf .seg button{padding:8px 10px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;max-height:360px;overflow-y:auto;padding-right:4px}
+.cg{background:#08111f;border:1px solid #1f2f48;border-radius:8px;padding:6px 4px;display:grid;justify-items:center;gap:3px;font-size:12px;line-height:1.15;text-align:center;min-height:76px}
+.cg:hover{border-color:var(--gold)}
+.cg:disabled{opacity:.25;cursor:not-allowed}
+.cg .ic{width:36px;height:36px;font-size:13px}
+</style>
+<main class="wrap">
+<section class="view" id="v-draft" aria-label="Draft">
+ <div class="setup">
+  <span class="lbl" data-i="yourSide">Your side</span>
+  <div class="seg side" id="side"><button data-s="blue" data-i="blue">Blue</button><button data-s="red" data-i="red">Red</button></div>
+  <span class="lbl" data-i="yourRole">Your role</span>
+  <div class="seg" id="myrole"></div>
+  <span class="lbl" data-i="yourSlot">Your pick order</span>
+  <div class="seg" id="myslot"></div>
+  <button class="ghost" id="reset" data-i="newDraft">New draft</button>
+ </div>
+ <div class="board">
+  <div class="team" id="t-blue"></div>
+  <div class="picker">
+   <div class="prompt" id="prompt"></div>
+   <div class="pf">
+    <input id="q" type="search" data-ph="search" placeholder="Search champion…" autocomplete="off" aria-label="Search champion">
+    <div class="seg" id="pfrole"></div>
+   </div>
+   <div class="grid" id="grid"></div>
+  </div>
+  <div class="team red" id="t-red"></div>
+ </div>
+
+<style>
+.recs{margin-top:18px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}
+@media(max-width:900px){.recs{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.panel h2{font-size:22px;margin-bottom:4px}
+.panel .sub{color:var(--dim);font-size:14px;margin:0 0 12px}
+.rtabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.rtabs button{background:#08111f;border:1px solid #2a3a55;border-radius:999px;padding:8px 14px;min-height:40px;font-size:14px;color:var(--dim)}
+.rtabs button[aria-pressed=true]{border-color:var(--gold);color:var(--gold2)}
+.rc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.rc:first-of-type{border-top:0}
+.rc .n{font-weight:700;font-size:17px}
+.rc .n a{color:var(--ink);text-decoration:none}.rc .n a:hover{color:var(--gold2)}
+.rc .st{font-size:13px;color:var(--dim)}
+.rc .sc{font:700 20px Cinzel,serif;color:var(--gold2);text-align:right}
+.rc .why{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:5px}
+.tag{font-size:12.5px;border-radius:5px;padding:2px 8px;background:#13223b;color:#c9d3e2}
+.tag.g{background:#103326;color:#8ff0bf}.tag.b{background:#3a1519;color:#ffb3b3}.tag.s{background:#2c2410;color:var(--gold2)}
+.lock{background:#1b2b47;border:1px solid var(--gold);color:var(--gold2);border-radius:6px;padding:6px 10px;font-size:13px;font-weight:600;min-height:36px}
+.prof{display:grid;gap:12px}
+.prow{display:grid;gap:4px}
+.prow .h{display:flex;justify-content:space-between;font-size:13px;color:var(--dim)}
+.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#08111f}
+.bar i{display:block;height:100%}
+.flags{display:flex;flex-wrap:wrap;gap:5px}
+.note{font-size:13px;color:var(--dim);margin:12px 0 0}
+.empty{color:var(--dim);padding:14px 0}
+</style>
+ <div class="recs">
+  <div class="panel">
+   <h2 id="rtitle">Recommended picks</h2>
+   <p class="sub" id="rsub"></p>
+   <div class="rtabs" id="rtabs"></div>
+   <div id="rlist"></div>
+  </div>
+  <div class="panel">
+   <h2 data-i="draftRead">Draft read</h2>
+   <p class="sub" data-i="draftReadSub">What each team has so far</p>
+   <div class="prof" id="prof"></div>
+   <p class="note" data-i="recNote">Matchup numbers are op.gg KR lane win rates (Platinum+ matchup tables). Synergy and comp notes come from champion roles, not op.gg.</p>
+  </div>
+ </div>
+</section>
+
+<style>
+.ops{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:18px}
+@media(max-width:900px){.ops{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.op{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.op h3{font-size:15px;margin-bottom:8px;color:var(--gold)}
+.op div{display:flex;align-items:center;gap:8px;padding:4px 0;font-weight:600}
+.op small{margin-left:auto;color:var(--good);font-weight:600}
+.lanes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center}
+.lanes input{margin-left:auto;background:#08111f;border:1px solid #3a4a66;border-radius:8px;padding:10px 12px;font-size:16px;min-height:44px;flex:0 1 240px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:13px;color:var(--dim);text-align:right;font-weight:600;padding:8px;border-bottom:1px solid #2a3a55;cursor:pointer;white-space:nowrap}
+th:nth-child(-n+2){text-align:left}
+td{padding:6px 8px;border-bottom:1px solid #15233a;text-align:right}
+td:nth-child(-n+2){text-align:left}
+tr.row{cursor:pointer}tr.row:hover td{background:#0d1a2e}
+.cn{display:flex;align-items:center;gap:10px;font-weight:600}
+.cn .ic{width:32px;height:32px;font-size:12px}
+.tier{display:inline-grid;place-items:center;width:30px;height:26px;border-radius:5px;font:700 14px Cinzel,serif;color:#050b16}
+.t-S{background:#f0d58c}.t-A{background:#3fd08a}.t-B{background:#2fb9e8}.t-C{background:#9aa6b8}.t-D{background:#5b6578}
+.det td{background:#0a1526;text-align:left;padding:12px}
+.mu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:600px){.mu{grid-template-columns:minmax(0,1fr)}}
+.mu h3{font-size:14px;margin-bottom:6px}
+.mu p{margin:2px 0;font-size:14px;display:flex;justify-content:space-between}
+</style>
+<section class="view" id="v-tiers" aria-label="Tier list">
+ <h2 id="tt" style="font-size:clamp(24px,3vw,34px);margin-bottom:6px" data-i="tTitle">Strongest picks this patch</h2>
+ <p class="sub" id="tsub" style="color:var(--dim);margin:0 0 14px"></p>
+ <div class="ops" id="ops"></div>
+ <div class="lanes"><div class="seg" id="tlane"></div><input id="tq" type="search" data-ph="filter" placeholder="Filter…" aria-label="Filter champions"></div>
+ <div class="scroll"><table id="tbl"><thead><tr><th data-k="i">#</th><th data-k="n" data-i="thC">Champion</th><th data-k="t" data-i="thT">Tier</th><th data-k="w" data-i="thW">Win</th><th data-k="p" data-i="thP">Pick</th><th data-k="b" data-i="thB">Ban</th></tr></thead><tbody></tbody></table></div>
+ <p class="note" data-i="tNote">Tier is computed here from win, pick and ban rate within each lane, since op.gg's own tier labels weren't readable. Tap a row for its counters.</p>
+</section>
+
+<style>
+.pg{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+@media(max-width:900px){.pg{grid-template-columns:minmax(0,1fr)}}
+.chg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px}
+@media(max-width:600px){.chg{grid-template-columns:minmax(0,1fr)}}
+.chg div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;padding:8px 0;border-top:1px solid var(--line)}
+.chg b{grid-row:span 2;align-self:start}.chg span{font-weight:600}.chg small{color:var(--dim);font-size:13.5px}
+.big{font:700 clamp(40px,6vw,64px)/1 Cinzel,serif;color:var(--gold2)}
+form.sc{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+form.sc input{flex:1 1 200px;background:#08111f;border:1px solid #3a4a66;border-radius:8px;padding:10px 12px;font-size:16px;min-height:44px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.links a{color:var(--gold2);border:1px solid #3a4a66;border-radius:8px;padding:10px 14px;text-decoration:none;font-weight:600;font-size:14px}
+.links a:hover{border-color:var(--gold)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:12px 0 0;font-size:14px}
+dt{color:var(--dim)}dd{margin:0}
+</style>
+<section class="view" id="v-patch-info" aria-label="Patch and scouting">
+ <div class="pg">
+  <div class="panel">
+   <p class="lbl" style="margin:0" data-i="livePatch">Live patch</p>
+   <div class="big" id="pbig">—</div>
+   <p class="sub" id="pnote" style="margin-top:8px"></p>
+   <h2 style="font-size:20px;margin:16px 0 6px" data-i="srChanges">Summoner's Rift changes</h2>
+   <div class="chg" id="chg"></div>
+  </div>
+  <div class="panel">
+   <h2 style="font-size:20px" data-i="scout">Scout your lobby</h2>
+   <p class="sub" style="margin-top:6px" data-i="scoutSub">In champion select, enter a teammate's or opponent's Riot ID to open their live game on Porofessor or their profile on op.gg (KR).</p>
+   <form class="sc" id="scout"><input id="rid" placeholder="Name#KR1" aria-label="Riot ID" autocomplete="off"><button class="lock" type="submit" data-i="getLinks">Get links</button></form>
+   <div class="links" id="slinks"></div>
+   <h2 style="font-size:20px;margin-top:22px" data-i="dataH">Data</h2>
+   <dl id="dinfo"></dl>
+   <div class="links">
+    <a href="https://op.gg/lol/champions?region=kr&amp;tier=platinum_plus" target="_blank" rel="noopener" data-i="opggTier">op.gg tier list</a>
+    <a href="https://porofessor.gg/" target="_blank" rel="noopener">Porofessor</a>
+    <a href="https://www.leagueoflegends.com/en-us/news/game-updates/league-of-legends-patch-26-24-notes/" target="_blank" rel="noopener" data-i="riotNotes">Riot patch notes</a>
+   </div>
+  </div>
+ </div>
+</section>
+</main>
+
+<script>
+{
+const ROLES=['top','jungle','mid','adc','support'];
+const I18N={
+en:{title:'Rift Draft Assistant',server:'Server',korea:'Korea (KR)',bracketL:'Rank bracket',patchL:'Patch',navDraft:'Draft',navTiers:'Tier list',navPatch:'Patch & scouting',yourSide:'Your side',blue:'Blue',red:'Red',yourRole:'Your role',yourSlot:'Your pick order',newDraft:'New draft',search:'Search champion…',filter:'Filter…',draftRead:'Draft read',draftReadSub:'What each team has so far',
+recNote:'Matchup numbers are op.gg KR lane win rates (Platinum+ matchup tables). Synergy and comp notes come from champion roles, not op.gg.',tTitle:'Strongest picks this patch',thC:'Champion',thT:'Tier',thW:'Win',thP:'Pick',thB:'Ban',tNote:"Tier is computed here from win, pick and ban rate within each lane, since op.gg's own tier labels weren't readable. Tap a row for its counters.",
+livePatch:'Live patch',srChanges:"Summoner's Rift changes",scout:'Scout your lobby',scoutSub:"In champion select, enter a teammate's or opponent's Riot ID to open their live game on Porofessor or their profile on op.gg (KR).",getLinks:'Get links',dataH:'Data',opggTier:'op.gg tier list',riotNotes:'Riot patch notes',
+roles:{top:'Top',jungle:'Jungle',mid:'Mid',adc:'ADC',support:'Support'},br:{platinum_plus:'Platinum+',emerald_plus:'Emerald+',diamond_plus:'Diamond+',master_plus:'Master+'},ord:['1st','2nd','3rd','4th','5th'],
+meta:(b,d)=>`Ranked Solo/Duo · Korea · ${b} · op.gg data refreshed ${d}`,loadErr:m=>`Could not load the op.gg dataset (${m}). Reload to try again.`,
+side:t=>t==='blue'?'Blue side':'Red side',yourTeam:'Your team',enemyTeam:'Enemy team',ban:'Ban',banSlot:i=>'Ban slot '+i,pickN:i=>'Pick '+i,youPick:'Your pick',you:'YOU',auto:'Auto role',autoR:r=>'Auto: '+r,
+done:'Draft complete. Tap any slot to change it.',yourTurn:'Your turn!',pBan:(mine,t,i)=>`Choose a <b>ban</b> for ${mine?'your team':'the enemy'} (${t} ban ${i})`,pAlly:(t,i)=>`Choose a pick for <b>your team</b> (${t} pick ${i})`,pEnemy:(t,i)=>`Enter the <b>enemy lock-in</b> (${t} pick ${i})`,noMatch:'No match',
+banTitle:'Ban suggestions',banSub:(b,r)=>`${b} KR · strongest and most-banned picks, plus threats in your lane (${r})`,metaThreats:'Meta threats',strongIn:r=>`Strong in ${r}`,hiWinBan:'High win + ban rate',topPick:r=>`Top ${r} pick`,banBtn:'Ban',
+recTitle:r=>`Best ${r} picks`,recSub:(b,o)=>`${b} KR · ${o?`lane opponent: ${o}`:'enemy laner not locked yet'} · updates as picks lock in`,youTab:' (you)',lock:'Lock',noData:'No data for this role.',
+stat:(w,p)=>`${w}% win · ${p}% pick`,statB:(r,w,p,b)=>`${r} · ${w}% win · ${p}% pick · ${b}% ban`,winIn:(w,r)=>`${w}% win in ${r}`,
+beats:(o,m)=>`Beats ${o} ${m}%`,weak:(o,m)=>`Weak vs ${o} ${m}%`,addAP:'Adds magic damage',addAD:'Adds physical damage',oneSided:'Damage gets one-sided',needF:'Team needs frontline',needE:'Team needs engage',protects:c=>`Protects ${c}`,follow:'Teamfight follow-up',knockFor:c=>`Knock-up for ${c}`,knocks:k=>`${k} ally knock-up${k>1?'s':''}`,pairs:c=>`Pairs with ${c}`,vsDive:'Holds up vs divers',shred:'Shreds their tanks',jumpPoke:'Can jump their poke',tankAD:'Tank vs AD-heavy team',lowCC:'Little CC to stop it',hiWin:'High win rate',metaPick:'Meta pick',
+enemy:'Enemy',noPicks:'no picks yet',split:(a,p,m)=>`AD ${a} · AP ${p}${m?' · mixed '+m:''}`,flags:['Frontline','Engage','Peel','Hard CC','Dive/burst','Poke','Late game'],legend:['physical','mixed','magic'],dmgSplit:'Damage split',
+tSub:(b,p)=>`${b} · Korea · Ranked Solo/Duo · patch ${p} · op.gg`,strongAg:'Strong against',weakAg:'Weak against',noMu:'No matchup table collected for this champion yet.',fullC:'Full counters on op.gg',build:'Build',
+kind:{buff:'buff',nerf:'nerf',adjust:'adjust'},pNote:(s,p,d)=>`Ranked season ends ${s} (end of the ${p} cycle). Data Dragon ${d}.`,poro:'Porofessor live game',opProf:'op.gg profile',
+dSource:'Source',dBr:'Brackets',dMu:'Matchups',dRef:'Refreshed',dMuV:n=>`${n} champion counter tables (Platinum+)`,dBrV:'Platinum+, Emerald+, Diamond+, Master+'},
+zh:{title:'峽谷選角助手',server:'伺服器',korea:'韓服 (KR)',bracketL:'牌位範圍',patchL:'版本',navDraft:'選角',navTiers:'強度排行',navPatch:'版本與偵察',yourSide:'你的陣營',blue:'藍方',red:'紅方',yourRole:'你的位置',yourSlot:'你的選角順序',newDraft:'重新選角',search:'搜尋英雄…',filter:'篩選…',draftRead:'陣容分析',draftReadSub:'雙方目前陣容',
+recNote:'對線勝率來自 op.gg 韓服（白金以上對線數據）。配合與陣容建議依英雄定位判斷，並非 op.gg 數據。',tTitle:'本版本最強英雄',thC:'英雄',thT:'評級',thW:'勝率',thP:'選用率',thB:'禁用率',tNote:'評級由本頁依各路的勝率、選用率與禁用率計算（op.gg 本身的評級無法讀取）。點選任一列可查看克制關係。',
+livePatch:'目前版本',srChanges:'召喚峽谷改動',scout:'偵察對局玩家',scoutSub:'選角時輸入隊友或對手的 Riot ID，即可開啟 Porofessor 即時對局或 op.gg（韓服）個人頁面。',getLinks:'取得連結',dataH:'資料',opggTier:'op.gg 強度排行',riotNotes:'Riot 版本更新說明',
+roles:{top:'上路',jungle:'打野',mid:'中路',adc:'下路',support:'輔助'},br:{platinum_plus:'白金以上',emerald_plus:'翡翠以上',diamond_plus:'鑽石以上',master_plus:'大師以上'},ord:['第1','第2','第3','第4','第5'],
+meta:(b,d)=>`單/雙排積分 · 韓服 · ${b} · op.gg 資料更新於 ${d}`,loadErr:m=>`無法載入 op.gg 資料（${m}），請重新整理。`,
+side:t=>t==='blue'?'藍方':'紅方',yourTeam:'我方',enemyTeam:'敵方',ban:'禁用',banSlot:i=>'禁用欄 '+i,pickN:i=>'第 '+i+' 選',youPick:'你的選角',you:'你',auto:'自動判斷',autoR:r=>'自動：'+r,
+done:'選角完成。點任一欄位可修改。',yourTurn:'輪到你了！',pBan:(mine,t,i)=>`為${mine?'我方':'敵方'}選擇<b>禁用</b>（${t} 第 ${i} 禁）`,pAlly:(t,i)=>`為<b>我方</b>選擇英雄（${t} 第 ${i} 選）`,pEnemy:(t,i)=>`輸入<b>敵方鎖定</b>的英雄（${t} 第 ${i} 選）`,noMatch:'找不到英雄',
+banTitle:'禁用建議',banSub:(b,r)=>`${b} 韓服 · 最強與最常被禁的英雄，以及你的位置（${r}）的威脅`,metaThreats:'版本威脅',strongIn:r=>`${r}強勢英雄`,hiWinBan:'高勝率與禁用率',topPick:r=>`${r}熱門選擇`,banBtn:'禁用',
+recTitle:r=>`${r}推薦英雄`,recSub:(b,o)=>`${b} 韓服 · ${o?`對線對手：${o}`:'對線對手尚未鎖定'} · 每次鎖定後即時更新`,youTab:'（你）',lock:'鎖定',noData:'此位置暫無資料。',
+stat:(w,p)=>`勝率 ${w}% · 選用率 ${p}%`,statB:(r,w,p,b)=>`${r} · 勝率 ${w}% · 選用率 ${p}% · 禁用率 ${b}%`,winIn:(w,r)=>`${r}勝率 ${w}%`,
+beats:(o,m)=>`剋制 ${o} ${m}%`,weak:(o,m)=>`被 ${o} 剋制 ${m}%`,addAP:'補足魔法傷害',addAD:'補足物理傷害',oneSided:'傷害類型過於單一',needF:'隊伍缺前排',needE:'隊伍缺開團',protects:c=>`保護 ${c}`,follow:'團戰跟進',knockFor:c=>`為 ${c} 提供擊飛`,knocks:k=>`隊友有 ${k} 個擊飛`,pairs:c=>`與 ${c} 配合佳`,vsDive:'能抵擋突進',shred:'克制對面坦克',jumpPoke:'可切入消耗陣容',tankAD:'坦克對抗物理陣容',lowCC:'敵方控場少',hiWin:'高勝率',metaPick:'版本熱門',
+enemy:'敵方',noPicks:'尚未選角',split:(a,p,m)=>`物理 ${a} · 魔法 ${p}${m?' · 混合 '+m:''}`,flags:['前排','開團','保護','硬控','突進/爆發','消耗','後期'],legend:['物理','混合','魔法'],dmgSplit:'傷害分布',
+tSub:(b,p)=>`${b} · 韓服 · 單/雙排積分 · 版本 ${p} · op.gg`,strongAg:'克制',weakAg:'被克制',noMu:'尚未收集此英雄的對線資料。',fullC:'op.gg 完整克制',build:'出裝',
+kind:{buff:'加強',nerf:'削弱',adjust:'調整'},pNote:(s,p,d)=>`本積分賽季於 ${s} 結束（${p} 版本週期結束）。Data Dragon ${d}。`,poro:'Porofessor 即時對局',opProf:'op.gg 個人頁面',
+dSource:'來源',dBr:'牌位範圍',dMu:'對線資料',dRef:'更新時間',dMuV:n=>`${n} 個英雄克制表（白金以上）`,dBrV:'白金以上、翡翠以上、鑽石以上、大師以上'}};
+// damage type A=physical P=magic M=mixed; traits: E engage F frontline C hard CC K poke D dive/burst S peel/enchant H scaling L early W teamfight R ranged
+const AT=`Aatrox:A:FLW|Ahri:P:DCR|Akali:P:D|Akshan:A:DRL|Alistar:P:EFCS|Ambessa:A:DL|Amumu:P:EFCW|Anivia:P:CKWHR|Annie:P:DCWLR|Aphelios:A:HWR|Ashe:A:ECKR|Aurelion Sol:P:HWKR|Aurora:P:DCR|Azir:P:HKRW|Bard:P:CSR|Bel'Veth:A:HD|Blitzcrank:P:ECL|Brand:P:KWLR|Braum:P:FCS|Briar:A:DL|Caitlyn:A:LKR|Camille:A:DL|Cassiopeia:P:HCRW|Cho'Gath:P:FCH|Corki:M:KRH|Darius:A:FLW|Diana:P:DEW|Dr. Mundo:P:FH|Draven:A:LR|Ekko:P:D|Elise:P:DCLR|Evelynn:P:DH|Ezreal:M:KR|Fiddlesticks:P:EW|Fiora:A:HD|Fizz:P:D|Galio:P:EFCW|Gangplank:A:HKW|Garen:A:FL|Gnar:A:FEWC|Gragas:P:EFCS|Graves:A:LDR|Gwen:P:HD|Hecarim:A:EDF|Heimerdinger:P:KLR|Hwei:P:KCWR|Illaoi:A:FLW|Irelia:A:DL|Ivern:P:SCR|Janna:P:SCR|Jarvan IV:A:EFCWL|Jax:M:HD|Jayce:A:KLR|Jhin:A:KCR|Jinx:A:HWR|Kai'Sa:M:HDR|Kalista:A:LCR|Karma:P:SKLR|Karthus:P:HWR|Kassadin:P:HD|Katarina:P:DW|Kayle:M:HR|Kayn:A:D|Kennen:P:EWCR|Kha'Zix:A:D|Kindred:A:HR|Kled:A:ELD|Kog'Maw:M:HR|K'Sante:A:FC|LeBlanc:P:DLR|Lee Sin:A:DLC|Leona:P:EFC|Lillia:P:CWH|Lissandra:P:ECDW|Locke:A:D|Lucian:A:LR|Lulu:P:SCR|Lux:P:KCR|Malphite:P:EFCW|Malzahar:P:CR|Maokai:P:EFC|Master Yi:A:HD|Mel:P:KSR|Milio:P:SR|Miss Fortune:A:WKR|Mordekaiser:P:FL|Morgana:P:CSR|Naafiri:A:DL|Nami:P:SCR|Nasus:A:FH|Nautilus:P:EFC|Neeko:P:ECWR|Nidalee:P:KLDR|Nilah:A:WH|Nocturne:A:DE|Nunu & Willump:P:EFC|Olaf:A:LF|Orianna:P:WSCHR|Ornn:P:EFCW|Pantheon:A:LDE|Poppy:A:FCS|Pyke:A:DC|Qiyana:A:DW|Quinn:A:LR|Rakan:P:ECSW|Rammus:P:EFC|Rek'Sai:A:ED|Rell:P:EFCW|Renata Glasc:P:SCR|Renekton:A:LF|Rengar:A:D|Riven:A:DL|Rumble:P:WL|Ryze:P:HR|Samira:A:DWR|Sejuani:P:EFC|Senna:A:SKRH|Seraphine:P:WSCR|Sett:A:FWL|Shaco:A:D|Shen:P:FSE|Shyvana:M:F|Singed:P:FC|Sion:A:EFC|Sivir:A:WHR|Skarner:A:FCE|Smolder:M:HKR|Sona:P:SWR|Soraka:P:SR|Swain:P:FWCR|Sylas:P:DW|Syndra:P:DCKR|Tahm Kench:P:FSC|Taliyah:P:CWKR|Talon:A:D|Taric:P:SFC|Teemo:P:KLR|Thresh:P:CSER|Tristana:A:HDR|Trundle:A:FL|Tryndamere:A:HD|Twisted Fate:M:CKR|Twitch:A:HWR|Udyr:M:F|Urgot:A:FL|Varus:A:KCR|Vayne:A:HR|Veigar:P:CHR|Vel'Koz:P:KR|Vex:P:DCWR|Vi:A:EDC|Viego:A:DH|Viktor:P:HKWR|Vladimir:P:HW|Volibear:M:FE|Warwick:A:FL|Wukong:A:EWF|Xayah:A:HR|Xerath:P:KR|Xin Zhao:A:EDL|Yasuo:A:HW|Yone:M:HWD|Yorick:A:HF|Yunara:A:HR|Yuumi:P:SR|Zaahen:A:FD|Zac:P:EFCW|Zed:A:DL|Zeri:A:HR|Ziggs:P:KWR|Zilean:P:SCR|Zoe:P:KDR|Zyra:P:CWKR`;
+const A={};AT.split('|').forEach(s=>{const [n,d,t]=s.split(':');A[n]={d,t}});
+// official zh-TW names from Riot Data Dragon, keyed by lowercase champion id
+const ZHS=`aatrox:厄薩斯|ahri:阿璃|akali:阿卡莉|akshan:埃可尚|alistar:亞歷斯塔|ambessa:安比薩|amumu:阿姆姆|anivia:艾妮維亞|annie:安妮|aphelios:亞菲利歐|ashe:艾希|aurelionsol:翱銳龍獸|aurora:歐羅拉|azir:阿祈爾|bard:巴德|belveth:貝爾薇斯|blitzcrank:布里茨|brand:布蘭德|braum:布郎姆|briar:布蕾爾|caitlyn:凱特琳|camille:卡蜜兒|cassiopeia:卡莎碧雅|chogath:科加斯|corki:庫奇|darius:達瑞斯|diana:黛安娜|draven:達瑞文|drmundo:蒙多醫生|ekko:艾克|elise:伊莉絲|evelynn:伊芙琳|ezreal:伊澤瑞爾|fiddlesticks:費德提克|fiora:菲歐拉|fizz:飛斯|galio:加里歐|gangplank:剛普朗克|garen:蓋倫|gnar:吶兒|gragas:古拉格斯|graves:葛雷夫|gwen:關|hecarim:赫克林|heimerdinger:漢默丁格|hwei:赫威|illaoi:伊羅旖|irelia:伊瑞莉雅|ivern:埃爾文|janna:珍娜|jarvaniv:嘉文四世|jax:賈克斯|jayce:杰西|jhin:燼|jinx:吉茵珂絲|kaisa:凱莎|kalista:克黎思妲|karma:卡瑪|karthus:卡爾瑟斯|kassadin:卡薩丁|katarina:卡特蓮娜|kayle:凱爾|kayn:慨影|kennen:凱能|khazix:卡力斯|kindred:鏡爪|kled:克雷德|kogmaw:寇格魔|ksante:卡桑帝|leblanc:勒布朗|leesin:李星|leona:雷歐娜|lillia:莉莉亞|lissandra:麗珊卓|locke:洛克|lucian:路西恩|lulu:露璐|lux:拉克絲|malphite:墨菲特|malzahar:馬爾札哈|maokai:茂凱|masteryi:易大師|mel:梅爾|milio:米里歐|missfortune:好運姐|monkeyking:悟空|mordekaiser:魔鬥凱薩|morgana:魔甘娜|naafiri:娜菲芮|nami:娜米|nasus:納瑟斯|nautilus:納帝魯斯|neeko:妮可|nidalee:奈德麗|nilah:淣菈|nocturne:夜曲|nunu:努努和威朗普|olaf:歐拉夫|orianna:奧莉安娜|ornn:鄂爾|pantheon:潘森|poppy:波比|pyke:派克|qiyana:姬亞娜|quinn:葵恩|rakan:銳空|rammus:拉姆斯|reksai:雷珂煞|rell:銳兒|renata:睿娜妲．格萊斯克|renekton:雷尼克頓|rengar:雷葛爾|riven:雷玟|rumble:藍寶|ryze:雷茲|samira:煞蜜拉|sejuani:史瓦妮|senna:姍娜|seraphine:瑟菈紛|sett:賽特|shaco:薩科|shen:慎|shyvana:希瓦娜|singed:辛吉德|sion:賽恩|sivir:希維爾|skarner:史加納|smolder:史矛德|sona:索娜|soraka:索拉卡|swain:斯溫|sylas:賽勒斯|syndra:星朵拉|tahmkench:貪啃奇|taliyah:塔莉雅|talon:塔隆|taric:塔里克|teemo:提摩|thresh:瑟雷西|tristana:崔絲塔娜|trundle:特朗德|tryndamere:泰達米爾|twistedfate:逆命|twitch:圖奇|udyr:烏迪爾|urgot:烏爾加特|varus:法洛士|vayne:汎|veigar:維迦|velkoz:威寇茲|vex:薇可絲|vi:菲艾|viego:維爾戈|viktor:維克特|vladimir:弗拉迪米爾|volibear:弗力貝爾|warwick:沃維克|xayah:剎雅|xerath:齊勒斯|xinzhao:趙信|yasuo:犽宿|yone:犽凝|yorick:約瑞科|yunara:尤娜拉|yuumi:悠咪|zaahen:薩亨|zac:札克|zed:劫|zeri:婕莉|ziggs:希格斯|zilean:極靈|zoe:柔依|zyra:枷蘿`;
+const ZH={};ZHS.split('|').forEach(s=>{const [k,v]=s.split(':');ZH[k]=v});
+const DD={"Wukong":"monkeyking","Nunu & Willump":"nunu","Renata Glasc":"renata"};
+const slug=n=>DD[n]||n.toLowerCase().replace(/[^a-z]/g,'');
+const KNOCK=new Set(['Malphite','Alistar','Gragas','Diana','Rakan','Ornn','Rell','Nautilus','Jarvan IV','Wukong','Gnar','Yone','Yasuo','Vi',"Rek'Sai",'Janna','Kalista','Zac',"Cho'Gath",'Xin Zhao','Taliyah','Galio','Lee Sin','Sion','Poppy','Aurora']);
+const SHRED=new Set(['Vayne','Fiora','Gwen',"Kog'Maw","Kai'Sa","Bel'Veth",'Master Yi','Mordekaiser','Brand','Lillia','Cassiopeia','Kayle','Camille','Trundle','Yunara','Zeri','Aphelios','Ryze','Vladimir','Kassadin','Viktor']);
+const PAIRS=`Xayah+Rakan|Lucian+Nami|Lucian+Braum|Kalista+Thresh|Kalista+Alistar|Kalista+Rell|Samira+Rell|Samira+Nautilus|Samira+Leona|Samira+Alistar|Kog'Maw+Lulu|Twitch+Lulu|Zeri+Lulu|Zeri+Yuumi|Jinx+Thresh|Jinx+Lulu|Jhin+Zyra|Jhin+Xerath|Jhin+Thresh|Miss Fortune+Leona|Miss Fortune+Rell|Miss Fortune+Seraphine|Miss Fortune+Amumu|Caitlyn+Lux|Caitlyn+Morgana|Caitlyn+Xerath|Ezreal+Karma|Ezreal+Yuumi|Aphelios+Thresh|Aphelios+Lulu|Kai'Sa+Nautilus|Kai'Sa+Rakan|Kai'Sa+Alistar|Draven+Pyke|Draven+Blitzcrank|Vayne+Lulu|Vayne+Janna|Sivir+Karma|Smolder+Yuumi|Yunara+Lulu|Yunara+Milio|Corki+Karma|Tristana+Leona|Ashe+Brand|Varus+Lux|Senna+Tahm Kench|Senna+Nautilus|Orianna+Malphite|Orianna+Jarvan IV|Orianna+Nocturne|Orianna+Wukong|Orianna+Rell|Twisted Fate+Nocturne|Twisted Fate+Shen|Galio+Nocturne|Galio+Twisted Fate|Shen+Nocturne|Lillia+Seraphine|Amumu+Miss Fortune|Kennen+Jarvan IV|Sett+Senna|Taliyah+Ezreal|Annie+Wukong|Lissandra+Jarvan IV|Vex+Malphite|Ivern+Kog'Maw|Lulu+Master Yi|Zilean+Rell`;
+const PAIR=new Map();PAIRS.split('|').forEach(p=>{const [a,b]=p.split('+');(PAIR.get(a)||PAIR.set(a,new Set()).get(a)).add(b);(PAIR.get(b)||PAIR.set(b,new Set()).get(b)).add(a)});
+const COL={D:'#e8697a',S:'#58d6c4',F:'#d9b46a',H:'#f2a65a',K:'#a78bfa',E:'#7cc4ff'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const has=(n,t)=>!!(A[n]&&A[n].t.includes(t));
+const ls={get(k,d){try{const v=localStorage.getItem('rda_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rda_'+k,JSON.stringify(v))}catch(e){}}};
+
+let D=null;
+const S={bracket:ls.get('bracket','platinum_plus'),side:ls.get('side','blue'),me:ls.get('me','mid'),slot:ls.get('slot',2),lang:ls.get('lang',(navigator.language||'').toLowerCase().startsWith('zh')?'zh':'en'),rec:null,pf:'all',lane:'top',sort:['t',1],open:null};
+let L=I18N[S.lang]||I18N.en;
+const RN=r=>L.roles[r],BRN=b=>L.br[b];
+const cn=n=>S.lang==='zh'?(ZH[slug(n)]||n):n;
+const ini=n=>{const d=cn(n);if(S.lang==='zh'&&d!==n)return d.slice(0,1);return n.replace(/[^A-Za-z ]/g,'').split(' ').filter(Boolean).map(w=>w[0]).join('').slice(0,2)||n[0]};
+function icon(n){const a=A[n];let c='#8fa0b8';if(a){for(const k of ['S','F','D','H','K','E'])if(a.t.includes(k)){c=COL[k];break}}return `<span class="ic" style="background:${c}" aria-hidden="true">${esc(ini(n))}</span>`}
+const sideN=t=>t==='blue'?L.blue:L.red;
+
+// ally slot roles: your slot gets your role, the others fill the remaining roles in order
+function allyRoles(){const rest=ROLES.filter(r=>r!==S.me);return [0,1,2,3,4].map(i=>i===S.slot?S.me:rest.shift())}
+const blank=()=>{const ar=allyRoles();const al=ar.map(r=>({c:null,role:r})),en=ROLES.map(()=>({c:null,role:'auto'}));return {bans:{blue:Array(5).fill(null),red:Array(5).fill(null)},picks:S.side==='blue'?{blue:al,red:en}:{blue:en,red:al}}};
+let G=blank();
+const SEQ=[...[0,1,2,3,4].map(i=>['blue','ban',i]),...[0,1,2,3,4].map(i=>['red','ban',i]),['blue','pick',0],['red','pick',0],['red','pick',1],['blue','pick',1],['blue','pick',2],['red','pick',2],['red','pick',3],['blue','pick',3],['blue','pick',4],['red','pick',4]];
+let act=['blue','ban',0];
+
+const $=id=>document.getElementById(id);
+const ally=()=>S.side, enemy=()=>S.side==='blue'?'red':'blue';
+function lane(r){return (D.tiers[S.bracket]||{})[r]||[]}
+function stat(n,r){const x=lane(r).find(e=>e[0]===n);return x?{w:x[1],p:x[2],b:x[3]}:null}
+function allChamps(){const s=new Set();for(const r of ROLES)lane(r).forEach(e=>s.add(e[0]));Object.keys(A).forEach(n=>s.add(n));return [...s].sort((a,b)=>cn(a).localeCompare(cn(b),S.lang==='zh'?'zh-Hant':'en'))}
+function mainRole(n,skip){let best=null,bp=-1;for(const r of ROLES){if(skip&&skip.has(r))continue;const s=stat(n,r);if(s&&s.p>bp){bp=s.p;best=r}}return best}
+function mu(r,a,b){const C=D.counters;const x=C[r+'|'+a];if(x&&x[b]!=null)return x[b];const y=C[r+'|'+b];if(y&&y[a]!=null)return +(100-y[a]).toFixed(2);return null}
+function used(){const u=new Set();for(const t of ['blue','red']){G.bans[t].forEach(c=>c&&u.add(c));G.picks[t].forEach(p=>p.c&&u.add(p.c))}return u}
+function roles(team){const out={};const ps=G.picks[team];const taken=new Set();ps.forEach(p=>{if(p.c&&p.role!=='auto'){out[p.role]=p.c;taken.add(p.role)}});ps.forEach(p=>{if(p.c&&p.role==='auto'){const r=mainRole(p.c,taken)||ROLES.find(x=>!taken.has(x));if(r){out[r]=p.c;taken.add(r);p.g=r}}else p.g=null});return out}
+// keep "your" slot on your role: swap roles with whichever ally slot currently holds it
+function placeMe(){const ps=G.picks[ally()];const j=ps.findIndex(p=>p.role===S.me);const cur=ps[S.slot].role;if(j>=0&&j!==S.slot){ps[j].role=cur}ps[S.slot].role=S.me;if(!ROLES.includes(cur)){const free=ROLES.filter(r=>!ps.some(p=>p.role===r));ps.forEach(p=>{if(!ROLES.includes(p.role))p.role=free.shift()})}}
+
+/* ---------- scoring ---------- */
+const conf=p=>Math.min(1,0.4+p/5);// shrink win rates of rarely picked champions
+function tierScore(e){return (e[1]-50)*conf(e[2])+Math.min(e[2],15)*0.15+Math.min(e[3],40)*0.03}
+function recommend(role){
+ const u=used(),AR=roles(ally()),ER=roles(enemy());
+ const allies=Object.entries(AR).filter(([r])=>r!==role).map(([,c])=>c);
+ const enemies=Object.values(ER);
+ const opp=ER[role];
+ const cnt=(arr,t)=>arr.filter(c=>has(c,t)).length;
+ const ad=allies.filter(c=>A[c]&&A[c].d==='A').length, ap=allies.filter(c=>A[c]&&A[c].d==='P').length;
+ const rOf=c=>Object.keys(AR).find(k=>AR[k]===c);
+ const res=[];
+ for(const e of lane(role)){
+  const [n,w,p]=e;if(u.has(n)||p<0.5)continue;
+  const R=[];let s=(w-50)*1.2*conf(p)+Math.min(p,10)*0.08;
+  R.push([s,'','']);
+  if(opp){const m=mu(role,n,opp);if(m!=null){const v=Math.max(-7,Math.min(7,(m-50)*1.6*conf(p)));s+=v;R.push([v,m>=50?L.beats(cn(opp),m.toFixed(1)):L.weak(cn(opp),m.toFixed(1)),m>=51?'g':m<49?'b':''])}}
+  const a=A[n]||{d:'?',t:''};
+  if(allies.length){
+   if(a.d==='P'&&ad>=2&&ap===0){const v=ad>=3?2.5:1.5;s+=v;R.push([v,L.addAP,'s'])}
+   if(a.d==='A'&&ap>=2&&ad===0){const v=ap>=3?2.5:1.5;s+=v;R.push([v,L.addAD,'s'])}
+   if((a.d==='A'&&ad>=3)||(a.d==='P'&&ap>=3)){s-=1.5;R.push([-1.5,L.oneSided,'b'])}
+   if(cnt(allies,'F')===0&&a.t.includes('F')){const v=allies.length>=3?3:2;s+=v;R.push([v,L.needF,'s'])}
+   if(cnt(allies,'E')===0&&a.t.includes('E')){s+=1.5;R.push([1.5,L.needE,'s'])}
+   const hc=allies.find(c=>has(c,'H')&&AR.adc===c);if(hc&&a.t.includes('S')){s+=1.5;R.push([1.5,L.protects(cn(hc)),'s'])}
+   if(a.t.includes('W')&&cnt(allies,'E')>0){s+=0.8;R.push([0.8,L.follow,'s'])}
+   const ys=allies.find(c=>c==='Yasuo'||c==='Yone');if(ys&&KNOCK.has(n)){s+=2.5;R.push([2.5,L.knockFor(cn(ys)),'s'])}
+   if((n==='Yasuo'||n==='Yone')){const k=allies.filter(c=>KNOCK.has(c)).length;if(k){s+=1.2*k;R.push([1.2*k,L.knocks(k),'s'])}}
+   const pr=PAIR.get(n);const ok=c=>{const cr=rOf(c);return !(role==='adc'||cr==='adc')||(role==='support'||cr==='support')};
+   if(pr)for(const c of allies)if(pr.has(c)&&ok(c)){s+=3;R.push([3,L.pairs(cn(c)),'s'])}
+  }
+  if(enemies.length){
+   if(cnt(enemies,'D')>=2&&(a.t.includes('S')||a.t.includes('F'))){s+=1.2;R.push([1.2,L.vsDive,'g'])}
+   if(cnt(enemies,'F')>=2&&SHRED.has(n)){s+=1.5;R.push([1.5,L.shred,'g'])}
+   if(cnt(enemies,'K')>=2&&(a.t.includes('E')||a.t.includes('D'))){s+=1;R.push([1,L.jumpPoke,'g'])}
+   const eAD=enemies.filter(c=>A[c]&&A[c].d==='A').length;if(eAD>=4&&a.t.includes('F')){s+=0.8;R.push([0.8,L.tankAD,'g'])}
+   if(enemies.length>=3&&cnt(enemies,'C')<=1&&a.t.includes('H')){s+=1;R.push([1,L.lowCC,'g'])}
+  }
+  res.push({n,w,p,s,R});
+ }
+ res.sort((x,y)=>y.s-x.s);return {list:res.slice(0,8),opp};
+}
+function banSuggest(){
+ const u=used();const m=new Map();
+ for(const r of ROLES)for(const e of lane(r)){if(u.has(e[0]))continue;const v=(e[1]-50)*1.5*conf(e[2])+Math.min(e[3],50)*0.08+Math.min(e[2],15)*0.1;if(!m.has(e[0])||m.get(e[0]).v<v)m.set(e[0],{v,r,e})}
+ const meta=[...m.entries()].sort((a,b)=>b[1].v-a[1].v).slice(0,6);
+ const mine=lane(S.me).filter(e=>!u.has(e[0])).map(e=>({e,v:(e[1]-50)*1.4*conf(e[2])+Math.min(e[2],15)*0.12})).sort((a,b)=>b.v-a.v).slice(0,5);
+ return {meta,mine};
+}
+
+/* ---------- draft render ---------- */
+function teamHTML(t){
+ const mine=t===ally();roles(t);
+ let h=`<h2>${L.side(t)}<small>${mine?L.yourTeam:L.enemyTeam}</small></h2><div class="bans" role="group" aria-label="${esc(L.side(t))} ${esc(L.ban)}">`;
+ G.bans[t].forEach((c,i)=>{const a=act&&act[0]===t&&act[1]==='ban'&&act[2]===i;h+=`<button title="${c?esc(cn(c)):''}" class="ban${c?' f':''}${a?' act':''}" data-t="${t}" data-k="ban" data-i="${i}" aria-label="${c?esc(L.ban+': '+cn(c)):esc(L.banSlot(i+1))}">${c?icon(c):esc(L.ban)}</button>`});
+ h+='</div>';
+ G.picks[t].forEach((p,i)=>{
+  const a=act&&act[0]===t&&act[1]==='pick'&&act[2]===i;const me=mine&&i===S.slot;
+  const opts=(mine?[]:['auto']).concat(ROLES).map(r=>`<option value="${r}"${p.role===r?' selected':''}>${esc(r==='auto'?(p.g?L.autoR(RN(p.g)):L.auto):RN(r))}</option>`).join('');
+  const label=p.c?esc(cn(p.c)):esc(me?L.youPick:L.pickN(i+1));
+  h+=`<div class="slot${a?' act':''}${me?' me':''}">${p.c?icon(p.c):`<span class="ic" style="background:#13223b;color:var(--dim)">${t[0].toUpperCase()}${i+1}</span>`}<button class="nm${p.c?'':' e'}" data-t="${t}" data-k="pick" data-i="${i}">${me?`<span class="you">${esc(L.you)}</span>`:''}${label}</button><span>${p.c?`<button class="clr" data-clr="${t}|${i}" aria-label="${esc(cn(p.c))} ×">×</button>`:''}<select data-role="${t}|${i}" aria-label="${esc(L.side(t))} ${esc(L.pickN(i+1))}"${me?' disabled':''}>${opts}</select></span></div>`;
+ });
+ return h;
+}
+function promptText(){
+ if(!act)return esc(L.done);
+ const [t,k,i]=act;const mine=t===ally();
+ if(k==='ban')return L.pBan(mine,esc(sideN(t)),i+1);
+ if(mine&&i===S.slot)return `<span class="turn">${esc(L.yourTurn)}</span>`+L.pAlly(esc(sideN(t)),i+1);
+ return mine?L.pAlly(esc(sideN(t)),i+1):L.pEnemy(esc(sideN(t)),i+1);
+}
+function renderGrid(){
+ const q=$('q').value.trim().toLowerCase();const u=used();
+ let list=allChamps().filter(n=>n.toLowerCase().includes(q)||cn(n).includes(q)||(ZH[slug(n)]||'').includes(q));
+ if(S.pf!=='all'){const set=new Set(lane(S.pf).map(e=>e[0]));list=list.filter(n=>set.has(n)).sort((a,b)=>stat(b,S.pf).p-stat(a,S.pf).p)}
+ $('grid').innerHTML=list.map(n=>`<button class="cg" data-c="${esc(n)}"${u.has(n)?' disabled':''}>${icon(n)}<span>${esc(cn(n))}</span></button>`).join('')||`<p class="empty">${esc(L.noMatch)}</p>`;
+}
+function renderDraft(){
+ $('t-blue').innerHTML=teamHTML('blue');$('t-red').innerHTML=teamHTML('red');
+ $('prompt').innerHTML=promptText();
+ $('myrole').innerHTML=ROLES.map(r=>`<button data-r="${r}" aria-pressed="${r===S.me}">${esc(RN(r))}</button>`).join('');
+ $('myslot').innerHTML=[0,1,2,3,4].map(i=>`<button data-n="${i}" aria-pressed="${i===S.slot}" aria-label="${esc(L.yourSlot)} ${i+1}">${esc(L.ord[i])}</button>`).join('');
+ $('pfrole').innerHTML=['all',...ROLES].map(r=>`<button data-r="${r}" aria-pressed="${r===S.pf}">${esc(r==='all'?(S.lang==='zh'?'全部':'All'):RN(r))}</button>`).join('');
+ document.querySelectorAll('#side button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===S.side));
+ renderGrid();renderRecs();renderProfile();
+}
+function opgg(n,r){return `https://op.gg/lol/champions/${slug(n)}/build/${r}?region=kr&tier=${S.bracket}`}
+const f1=x=>x.toFixed(1);
+function renderRecs(){
+ const banning=act&&act[1]==='ban';
+ const role=S.rec||S.me;
+ if(banning){
+  const {meta,mine}=banSuggest();
+  $('rtitle').textContent=L.banTitle;
+  $('rsub').textContent=L.banSub(BRN(S.bracket),RN(S.me));
+  $('rtabs').innerHTML='';
+  const row=(n,e,r,label)=>`<div class="rc">${icon(n)}<div><div class="n"><a href="${opgg(n,r)}" target="_blank" rel="noopener">${esc(cn(n))}</a></div><div class="st">${esc(L.statB(RN(r),f1(e[1]),f1(e[2]),f1(e[3])))}</div></div><button class="lock" data-lock="${esc(n)}">${esc(L.banBtn)}</button><div class="why"><span class="tag s">${esc(label)}</span></div></div>`;
+  $('rlist').innerHTML=`<h3 style="font-size:15px;color:var(--gold);margin:4px 0">${esc(L.metaThreats)}</h3>`+meta.map(([n,o])=>row(n,o.e,o.r,L.hiWinBan)).join('')+`<h3 style="font-size:15px;color:var(--gold);margin:14px 0 4px">${esc(L.strongIn(RN(S.me)))}</h3>`+mine.map(o=>row(o.e[0],o.e,S.me,L.topPick(RN(S.me)))).join('');
+  return;
+ }
+ const {list,opp}=recommend(role);
+ $('rtitle').textContent=L.recTitle(RN(role));
+ $('rsub').textContent=L.recSub(BRN(S.bracket),opp?cn(opp):null);
+ $('rtabs').innerHTML=ROLES.map(r=>`<button data-rr="${r}" aria-pressed="${r===role}">${esc(RN(r))}${r===S.me?esc(L.youTab):''}</button>`).join('');
+ $('rlist').innerHTML=list.length?list.map(x=>{
+  const tags=x.R.slice(1).sort((a,b)=>Math.abs(b[0])-Math.abs(a[0])).slice(0,4).map(r=>`<span class="tag ${r[2]}">${esc(r[1])}</span>`).join('');
+  return `<div class="rc">${icon(x.n)}<div><div class="n"><a href="${opgg(x.n,role)}" target="_blank" rel="noopener">${esc(cn(x.n))}</a></div><div class="st">${esc(L.stat(f1(x.w),f1(x.p)))}</div></div><div style="display:flex;gap:10px;align-items:center"><span class="sc">${f1(x.s)}</span><button class="lock" data-lock="${esc(x.n)}" data-lr="${role}">${esc(L.lock)}</button></div><div class="why">${tags||`<span class="tag">${esc(x.w>=51?L.hiWin:L.metaPick)}</span>`}</div></div>`}).join(''):`<p class="empty">${esc(L.noData)}</p>`;
+}
+function profile(team){
+ const ps=Object.values(roles(team));const n=ps.length;
+ const ad=ps.filter(c=>A[c]&&A[c].d==='A').length,ap=ps.filter(c=>A[c]&&A[c].d==='P').length,mx=n-ad-ap;
+ const f=t=>ps.filter(c=>has(c,t)).length;
+ return {n,ad,ap,mx,v:['F','E','S','C','D','K','H'].map(f)};
+}
+function renderProfile(){
+ const out=['blue','red'].map(t=>{const p=profile(t);const mine=t===ally();const who=`<b style="color:${t==='blue'?'var(--blue)':'var(--red)'}">${esc(mine?L.yourTeam:L.enemy)}</b>`;
+  if(!p.n)return `<div class="prow"><div class="h">${who}<span>${esc(L.noPicks)}</span></div></div>`;
+  const w=x=>(x/p.n*100).toFixed(0);
+  const fl=L.flags.map((l,i)=>`<span class="tag ${p.v[i]?'':'b'}">${esc(l)} ${p.v[i]}</span>`).join('');
+  return `<div class="prow"><div class="h">${who}<span>${esc(L.split(p.ad,p.ap,p.mx))}</span></div><div class="bar" role="img" aria-label="${esc(L.dmgSplit)}"><i style="width:${w(p.ad)}%;background:#f2a65a"></i><i style="width:${w(p.mx)}%;background:#c8aa6e"></i><i style="width:${w(p.ap)}%;background:#a78bfa"></i></div><div class="flags">${fl}</div></div>`});
+ $('prof').innerHTML=out.join('')+`<p class="note" style="margin:0"><span style="color:#f2a65a">■</span> ${esc(L.legend[0])} <span style="color:#c8aa6e">■</span> ${esc(L.legend[1])} <span style="color:#a78bfa">■</span> ${esc(L.legend[2])}</p>`;
+}
+function nextAct(from){const u=x=>x[1]==='ban'?G.bans[x[0]][x[2]]:G.picks[x[0]][x[2]].c;let i=from?SEQ.findIndex(x=>x[0]===from[0]&&x[1]===from[1]&&x[2]===from[2]):-1;for(let k=1;k<=SEQ.length;k++){const s=SEQ[(i+k)%SEQ.length];if(!u(s))return s}return null}
+function setChamp(n){
+ if(!act)return;const [t,k,i]=act;
+ if(k==='ban')G.bans[t][i]=n;else{const ps=G.picks[t];ps[i].c=n;
+  if(t===ally()&&i!==S.slot){const taken=new Set(ps.filter((p,j)=>j!==i&&p.c).map(p=>p.role));taken.add(S.me);const r=mainRole(n,taken);
+   if(r&&r!==ps[i].role){const j=ps.findIndex((p,j2)=>j2!==i&&j2!==S.slot&&!p.c&&p.role===r);if(j>=0){ps[j].role=ps[i].role;ps[i].role=r}}}}
+ act=nextAct(act);syncRec();renderDraft();
+}
+function syncRec(){if(act&&act[1]==='pick'&&act[0]===ally()){const r=G.picks[ally()][act[2]].role;if(ROLES.includes(r))S.rec=r}}
+
+/* ---------- tier list ---------- */
+function tierOf(list){const sc=list.map(e=>({e,v:tierScore(e)})).sort((a,b)=>b.v-a.v);const n=sc.length;const m=new Map();sc.forEach((x,i)=>{const q=i/n;m.set(x.e[0],q<.08?'S':q<.25?'A':q<.55?'B':q<.8?'C':'D')});return m}
+function counterList(r,n){const out=[];const own=D.counters[r+'|'+n];if(own)for(const[k,v]of Object.entries(own))out.push([k,v]);for(const[key,m]of Object.entries(D.counters)){const[rr,c]=key.split('|');if(rr!==r||c===n||(own&&own[c]!=null))continue;if(m[n]!=null)out.push([c,+(100-m[n]).toFixed(2)])}return out}
+function renderTiers(){
+ $('tsub').textContent=L.tSub(BRN(S.bracket),D.patch);
+ $('ops').innerHTML=ROLES.map(r=>{const top=lane(r).map(e=>({e,v:tierScore(e)})).sort((a,b)=>b.v-a.v).slice(0,3);return `<div class="op"><h3>${esc(RN(r))}</h3>${top.map(x=>`<div>${icon(x.e[0])}${esc(cn(x.e[0]))}<small>${f1(x.e[1])}%</small></div>`).join('')}</div>`}).join('');
+ $('tlane').innerHTML=ROLES.map(r=>`<button data-l="${r}" aria-pressed="${r===S.lane}">${esc(RN(r))}</button>`).join('');
+ const Ln=lane(S.lane);const T=tierOf(Ln);const ord={S:0,A:1,B:2,C:3,D:4};
+ const q=$('tq').value.trim().toLowerCase();
+ let rows=Ln.map((e,i)=>({i:i+1,n:e[0],t:T.get(e[0]),w:e[1],p:e[2],b:e[3],v:tierScore(e)})).filter(x=>x.n.toLowerCase().includes(q)||cn(x.n).includes(q));
+ const [k,d]=S.sort;rows.sort((a,b)=>{let x,y;if(k==='t'){x=ord[a.t]*100-a.v;y=ord[b.t]*100-b.v}else if(k==='n'){return d*cn(a.n).localeCompare(cn(b.n))}else{x=a[k];y=b[k]}return k==='t'||k==='i'?d*(x-y):-d*(x-y)});
+ $('tbl').tBodies[0].innerHTML=rows.map((x,idx)=>{
+  let h=`<tr class="row" data-n="${esc(x.n)}" tabindex="0"><td>${idx+1}</td><td><span class="cn">${icon(x.n)}${esc(cn(x.n))}</span></td><td><span class="tier t-${x.t}">${x.t}</span></td><td>${x.w.toFixed(2)}%</td><td>${x.p.toFixed(2)}%</td><td>${x.b.toFixed(2)}%</td></tr>`;
+  if(S.open===x.n){const cl=counterList(S.lane,x.n).sort((a,b)=>b[1]-a[1]);const good=cl.slice(0,6),bad=cl.slice(-6).reverse();
+   h+=`<tr class="det"><td colspan="6">${cl.length?`<div class="mu"><div><h3 style="color:var(--good)">${esc(L.strongAg)}</h3>${good.map(([c,v])=>`<p><span>${esc(cn(c))}</span><b>${f1(v)}%</b></p>`).join('')}</div><div><h3 style="color:var(--bad)">${esc(L.weakAg)}</h3>${bad.map(([c,v])=>`<p><span>${esc(cn(c))}</span><b>${f1(v)}%</b></p>`).join('')}</div></div>`:`<p style="margin:0;color:var(--dim)">${esc(L.noMu)}</p>`}<div class="links"><a href="https://op.gg/lol/champions/${slug(x.n)}/counters/${S.lane}?region=kr&amp;tier=${S.bracket}" target="_blank" rel="noopener">${esc(L.fullC)}</a><a href="${opgg(x.n,S.lane)}" target="_blank" rel="noopener">${esc(L.build)}</a></div></td></tr>`}
+  return h}).join('');
+}
+
+/* ---------- patch ---------- */
+function renderPatch(){
+ $('pbig').textContent=D.patch;
+ $('pnote').textContent=L.pNote(D.seasonEnd,D.patch,D.ddragon);
+ $('chg').innerHTML=D.notes.map(([n,k,t,z])=>`<div><b class="tag ${k==='buff'?'g':k==='nerf'?'b':''}">${esc(L.kind[k]||k)}</b><span>${esc(cn(n))}</span><small>${esc(S.lang==='zh'&&z?z:t)}</small></div>`).join('');
+ const up=new Date(D.updated);
+ $('dinfo').innerHTML=`<dt>${esc(L.dSource)}</dt><dd>${esc(D.source)}</dd><dt>${esc(L.dBr)}</dt><dd>${esc(L.dBrV)}</dd><dt>${esc(L.dMu)}</dt><dd>${esc(L.dMuV(Object.keys(D.counters).length))}</dd><dt>${esc(L.dRef)}</dt><dd>${esc(isNaN(up)?D.updated:up.toLocaleString(S.lang==='zh'?'zh-HK':undefined))}</dd>`;
+}
+
+/* ---------- language ---------- */
+function applyLang(){
+ L=I18N[S.lang]||I18N.en;document.documentElement.lang=S.lang==='zh'?'zh-Hant':'en';document.title=L.title;
+ document.querySelectorAll('[data-i]').forEach(el=>{const v=L[el.dataset.i];if(typeof v==='string')el.textContent=v});
+ document.querySelectorAll('[data-ph]').forEach(el=>{el.placeholder=L[el.dataset.ph]});
+ [...$('bracket').options].forEach(o=>o.textContent=BRN(o.value));
+ document.querySelectorAll('#lang button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===S.lang));
+ if(D)renderAll();
+}
+
+/* ---------- routing & events ---------- */
+function route(){const v=(location.hash||'#draft').slice(1);const ok=['draft','tiers','patch-info'].includes(v)?v:'draft';document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+ok));document.querySelectorAll('nav a').forEach(a=>a.dataset.v===ok?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
+function renderAll(){if(!D)return;$('patch').textContent=D.patch;const up=new Date(D.updated);$('meta').textContent=L.meta(BRN(S.bracket),isNaN(up)?D.updated:up.toLocaleDateString(S.lang==='zh'?'zh-HK':undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}));renderDraft();renderTiers();renderPatch()}
+
+$('lang').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lang=b.dataset.l;ls.set('lang',S.lang);applyLang()};
+$('bracket').value=S.bracket;
+$('bracket').onchange=e=>{S.bracket=e.target.value;ls.set('bracket',S.bracket);renderAll()};
+$('side').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.s!==S.side){S.side=b.dataset.s;ls.set('side',S.side);const t=G.picks.blue;G.picks.blue=G.picks.red;G.picks.red=t;const ar=allyRoles();G.picks[S.side].forEach((p,i)=>{if(p.role==='auto')p.role=ar[i]});G.picks[enemy()].forEach(p=>{if(!p.c)p.role='auto'});placeMe();renderDraft()}};
+$('myrole').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.me=b.dataset.r;S.rec=S.me;ls.set('me',S.me);placeMe();renderDraft()};
+$('myslot').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.slot=+b.dataset.n;ls.set('slot',S.slot);placeMe();syncRec();renderDraft()};
+$('pfrole').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.pf=b.dataset.r;renderDraft()};
+$('reset').onclick=()=>{G=blank();act=['blue','ban',0];S.rec=S.me;renderDraft()};
+$('q').oninput=renderGrid;
+$('grid').onclick=e=>{const b=e.target.closest('.cg');if(b&&!b.disabled){setChamp(b.dataset.c);$('q').value='';renderGrid()}};
+document.querySelector('.board').addEventListener('click',e=>{
+ const c=e.target.closest('[data-clr]');if(c){const[t,i]=c.dataset.clr.split('|');G.picks[t][+i].c=null;act=[t,'pick',+i];syncRec();renderDraft();return}
+ const s=e.target.closest('[data-k]');if(s){const t=s.dataset.t,k=s.dataset.k,i=+s.dataset.i;if(k==='ban'&&G.bans[t][i])G.bans[t][i]=null;act=[t,k,i];syncRec();renderDraft();$('q').focus({preventScroll:true})}
+});
+document.querySelector('.board').addEventListener('change',e=>{const s=e.target.closest('[data-role]');if(!s)return;const[t,i]=s.dataset.role.split('|');const ps=G.picks[t];const nr=s.value;
+ if(t===ally()){const j=ps.findIndex((p,k)=>k!==+i&&p.role===nr);if(j===S.slot){s.value=ps[+i].role;return}if(j>=0)ps[j].role=ps[+i].role}
+ ps[+i].role=nr;syncRec();renderDraft()});
+$('rtabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.rec=b.dataset.rr;renderRecs()};
+$('rlist').onclick=e=>{const b=e.target.closest('[data-lock]');if(!b)return;const n=b.dataset.lock;
+ if(act&&act[1]==='ban'){setChamp(n);return}
+ const r=b.dataset.lr;const ps=G.picks[ally()];let i=ps.findIndex(p=>!p.c&&p.role===r);if(i<0)return;
+ if(act&&act[0]===ally()&&act[1]==='pick'&&act[2]===i){setChamp(n);return}
+ ps[i].c=n;if(act&&act[0]===ally()&&act[2]===i)act=nextAct(act);syncRec();renderDraft()};
+$('tlane').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lane=b.dataset.l;S.open=null;renderTiers()};
+$('tq').oninput=renderTiers;
+$('tbl').tHead.onclick=e=>{const th=e.target.closest('th');if(!th)return;const k=th.dataset.k;S.sort=[k,S.sort[0]===k?-S.sort[1]:1];renderTiers()};
+const openRow=e=>{const tr=e.target.closest('tr.row');if(!tr)return;S.open=S.open===tr.dataset.n?null:tr.dataset.n;renderTiers()};
+$('tbl').tBodies[0].onclick=openRow;
+$('tbl').tBodies[0].onkeydown=e=>{if(e.key==='Enter')openRow(e)};
+$('scout').onsubmit=e=>{e.preventDefault();const v=$('rid').value.trim();const m=v.split('#');if(!m[0]){$('slinks').innerHTML='';return}const nm=m[0].trim(),tg=(m[1]||'KR1').trim();const id=encodeURIComponent(nm)+'-'+encodeURIComponent(tg);
+ $('slinks').innerHTML=`<a href="https://porofessor.gg/live/kr/${id}" target="_blank" rel="noopener">${esc(L.poro)}</a><a href="https://op.gg/lol/summoners/kr/${id}" target="_blank" rel="noopener">${esc(L.opProf)}</a>`};
+window.addEventListener('hashchange',route);
+route();applyLang();
+
+fetch('data.json?t='+Date.now()).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(j=>{D=j;if(!D.tiers[S.bracket])S.bracket='platinum_plus';$('bracket').value=S.bracket;syncRec();renderAll()}).catch(err=>{$('meta').textContent=L.loadErr(err.message)});
+}
+</script>
+
+</body>
+</html>
